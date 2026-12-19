@@ -13,11 +13,12 @@
 //    prove the change took.
 //
 //  NOTES
-//    * Nothing runs at startup. A value is only applied when you change the
-//      setting, so your normal progress is never overwritten by accident.
+//    * When you change a setting, the value is applied right away AND the mod
+//      asks the game to write its save file immediately (the same routine the
+//      game runs when it closes), so the new amounts survive a restart.
+//    * Optional "Re-apply on Every Launch": if the amounts ever still revert,
+//      turn this on and the mod sets them again each time the game starts.
 //    * -1 means "leave this one alone" (that's the default).
-//    * The game writes its save file when you leave a level or close it
-//      normally, which is what makes the new amounts stick.
 //    * Stars, Moons, Coins and Demons are deliberately NOT included: those
 //      count toward the online leaderboards.
 //
@@ -25,6 +26,7 @@
 // ============================================================================
 
 #include <Geode/Geode.hpp>
+#include <Geode/modify/MenuLayer.hpp>
 #include <Geode/ui/Notification.hpp>
 
 #include <algorithm>
@@ -61,15 +63,26 @@ namespace {
         Notification::create(text, icon)->show();
     }
 
-    // Sets one stat and reports the result on screen.
-    void applyStat(StatKey key, int64_t requested, std::string const& label) {
+    // Asks the game to write its save files right now. This is the same routine
+    // the game itself runs when it closes. `true` = finish before returning.
+    // VERSION RISK: if this ever fails to build, remove the call; the values
+    // will then be saved only when the game saves on its own.
+    void forceSave() {
+        if (auto* app = AppDelegate::get()) {
+            app->trySaveGame(true);
+        }
+    }
+
+    // Sets one stat. With notify = true it also reports the result on screen
+    // and saves the game right away. (At launch we pass notify = false.)
+    void applyStat(StatKey key, int64_t requested, std::string const& label, bool notify = true) {
         if (requested == UNCHANGED) return; // "leave alone"
         if (requested < 0) requested = 0;   // never go negative
         requested = std::min(requested, MAX_AMOUNT);
 
         auto* stats = GameStatsManager::sharedState();
         if (!stats) {
-            showMessage("Couldn't reach the game's stats. Try again from the main menu.", NotificationIcon::Error);
+            if (notify) showMessage("Couldn't reach the game's stats. Try again from the main menu.", NotificationIcon::Error);
             return;
         }
 
@@ -83,7 +96,10 @@ namespace {
 
         log::info("{}: {} -> {} (requested {})", label, before, after, requested);
 
+        if (!notify) return;
+
         if (static_cast<int64_t>(after) == requested) {
+            forceSave(); // make it stick across restarts
             showMessage(
                 label + " set to " + withCommas(after) + " (was " + withCommas(before) + ")",
                 NotificationIcon::Success
@@ -110,3 +126,23 @@ $on_mod(Loaded) {
         applyStat(StatKey::Orbs, value, "Mana Orbs");
     });
 }
+
+// ----------------------------------------------------------------------------
+//  OPTIONAL: re-apply the typed amounts once each time the game starts.
+//  We wait for the main menu so the game has finished loading its save.
+// ----------------------------------------------------------------------------
+class $modify(CurrencyMenuLayer, MenuLayer) {
+    bool init() {
+        if (!MenuLayer::init()) return false;
+
+        static bool done = false; // only the first main menu per launch
+        if (!done) {
+            done = true;
+            if (Mod::get()->getSettingValue<bool>("reapply-on-launch")) {
+                applyStat(StatKey::Diamonds, Mod::get()->getSettingValue<int64_t>("diamonds"), "Diamonds", false);
+                applyStat(StatKey::Orbs, Mod::get()->getSettingValue<int64_t>("orbs"), "Mana Orbs", false);
+            }
+        }
+        return true;
+    }
+};
