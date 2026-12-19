@@ -5,7 +5,7 @@
         "android": "2.2091",
         "mac": "2.2091"
     },
-    "version": "v1.0.0",
+    "version": "v1.0.1",
     "id": "3vegd.currency-setter",
     "name": "Currency Setter",
     "developer": "3vegd",
@@ -36,6 +36,12 @@
                 "arrows": false,
                 "slider": false
             }
+        },
+        "reapply-on-launch": {
+            "type": "bool",
+            "name": "Re-apply on Every Launch",
+            "description": "Sets your Diamonds and Mana Orbs to the amounts above <cy>every time the game starts</c>. Turn this on if your amounts keep reverting. Note: anything you earn or spend is reset to those amounts at next launch.",
+            "default": false
         }
     }
 }
